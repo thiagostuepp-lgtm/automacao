@@ -29,6 +29,9 @@ from dotenv import load_dotenv
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request as GoogleRequest
 from googleapiclient.discovery import build
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+import pytz
 
 # ── Configuração ────────────────────────────────────────────────────────────
 
@@ -567,3 +570,80 @@ async def webhook(request: Request):
 @app.get("/")
 def health():
     return {"status": "online", "bot": "Assistente Thiago"}
+
+
+# ── Resumo diário automático ──────────────────────────────────────────────────
+
+async def enviar_resumo_diario():
+    try:
+        log.info("Enviando resumo diário...")
+        hoje = datetime.now(pytz.timezone("America/Sao_Paulo"))
+        inicio = hoje.replace(hour=0, minute=0, second=0).isoformat()
+        fim    = hoje.replace(hour=23, minute=59, second=59).isoformat()
+
+        # Eventos do Calendar
+        try:
+            service = _get_calendar_service()
+            resultado = service.events().list(
+                calendarId="primary",
+                timeMin=inicio,
+                timeMax=fim,
+                singleEvents=True,
+                orderBy="startTime",
+            ).execute()
+            eventos = resultado.get("items", [])
+            if eventos:
+                linhas_agenda = []
+                for e in eventos:
+                    hora = e["start"].get("dateTime", e["start"].get("date", ""))
+                    if "T" in hora:
+                        hora = datetime.fromisoformat(hora).strftime("%H:%M")
+                    linhas_agenda.append(f"• {hora} — {e.get('summary', 'Sem título')}")
+                agenda = "\n".join(linhas_agenda)
+            else:
+                agenda = "Nenhum compromisso hoje"
+        except Exception as e:
+            agenda = f"(erro ao buscar agenda: {e})"
+
+        # Tarefas do Asana
+        try:
+            data = _asana("GET", f"/user_task_lists/me/tasks?workspace={ASANA_WORKSPACE}&opt_fields=name,due_on,completed&limit=20")
+            tarefas = [t for t in data.get("data", []) if not t.get("completed")]
+            if tarefas:
+                linhas_tarefas = []
+                for t in tarefas:
+                    prazo = f" — prazo: {t['due_on']}" if t.get("due_on") else ""
+                    linhas_tarefas.append(f"• {t['name']}{prazo}")
+                tarefas_txt = "\n".join(linhas_tarefas)
+            else:
+                tarefas_txt = "Nenhuma tarefa pendente"
+        except Exception as e:
+            tarefas_txt = f"(erro ao buscar tarefas: {e})"
+
+        mensagem = (
+            f"🌅 *Bom dia, Thiago!*\n\n"
+            f"📅 *Agenda de hoje:*\n{agenda}\n\n"
+            f"✅ *Tarefas pendentes no Asana:*\n{tarefas_txt}\n\n"
+            f"Tenha um ótimo dia! 💪"
+        )
+
+        await telegram_send(ALLOWED_USER_ID, mensagem)
+        log.info("Resumo diário enviado com sucesso.")
+    except Exception as e:
+        log.error(f"Erro no resumo diário: {e}", exc_info=True)
+
+
+# ── Inicialização do scheduler ────────────────────────────────────────────────
+
+scheduler = AsyncIOScheduler(timezone=pytz.timezone("America/Sao_Paulo"))
+
+@app.on_event("startup")
+async def startup():
+    scheduler.add_job(
+        enviar_resumo_diario,
+        CronTrigger(hour=7, minute=30, timezone=pytz.timezone("America/Sao_Paulo")),
+        id="resumo-diario",
+        replace_existing=True,
+    )
+    scheduler.start()
+    log.info("Scheduler iniciado — resumo diário às 7h30 (Brasília)")
