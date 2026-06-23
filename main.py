@@ -607,7 +607,11 @@ async def enviar_resumo_diario():
 
         # Tarefas do Asana
         try:
-            data = _asana("GET", f"/user_task_lists/me/tasks?workspace={ASANA_WORKSPACE}&opt_fields=name,due_on,completed&limit=20")
+            # Passo 1: buscar o GID da lista de tarefas do usuário
+            utl = _asana("GET", f"/user_task_lists/me?workspace={ASANA_WORKSPACE}")
+            utl_gid = utl["data"]["gid"]
+            # Passo 2: buscar as tarefas dessa lista
+            data = _asana("GET", f"/user_task_lists/{utl_gid}/tasks?opt_fields=name,due_on,completed&limit=20")
             tarefas = [t for t in data.get("data", []) if not t.get("completed")]
             if tarefas:
                 linhas_tarefas = []
