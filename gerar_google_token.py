@@ -1,11 +1,14 @@
 """
-Rode este script para gerar o valor correto de GOOGLE_TOKEN para o Railway.
-Execute: python gerar_google_token.py
+Rode este script para gerar o GOOGLE_TOKEN para o Railway.
+Ele salva o token em um ARQUIVO (mais seguro que copiar do terminal).
+
+Execute: python3 gerar_google_token.py
 """
 import base64
 import os
 
 TOKEN_FILE = "token.pickle"
+OUTPUT_FILE = "google_token_railway.txt"
 
 if not os.path.exists(TOKEN_FILE):
     print(f"❌ Arquivo '{TOKEN_FILE}' não encontrado.")
@@ -16,6 +19,8 @@ else:
 
     b64 = base64.b64encode(conteudo).decode("utf-8")
 
-    print("✅ Copie o valor abaixo e cole na variável GOOGLE_TOKEN do Railway:\n")
-    print(b64)
-    print(f"\nTamanho: {len(b64)} caracteres")
+    with open(OUTPUT_FILE, "w") as f:
+        f.write(b64)
+
+    print(f"✅ Token salvo em '{OUTPUT_FILE}' ({len(b64)} caracteres)")
+    print(f"   Abra o arquivo, selecione TUDO (Cmd+A) e copie para o Railway.")

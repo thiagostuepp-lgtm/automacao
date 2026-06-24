@@ -367,7 +367,9 @@ def delete_calendar_event(event_id: str, title: str = "") -> str:
 # ── Asana helpers ────────────────────────────────────────────────────────────
 
 def _asana(method: str, path: str, **kwargs):
-    headers = {"Authorization": f"Bearer {ASANA_TOKEN}", "Content-Type": "application/json"}
+    headers = {"Authorization": f"Bearer {ASANA_TOKEN}"}
+    if method.upper() in ("POST", "PUT", "PATCH"):
+        headers["Content-Type"] = "application/json"
     import httpx as _httpx
     r = _httpx.request(method, f"{ASANA_API}{path}", headers=headers, **kwargs)
     r.raise_for_status()
