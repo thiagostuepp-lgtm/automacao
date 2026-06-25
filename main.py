@@ -233,27 +233,43 @@ def send_email(to: str, subject: str, body: str) -> str:
 
 
 def _get_calendar_service():
-    """Carrega credenciais do token.pickle ou da variável de ambiente GOOGLE_TOKEN."""
-    import base64
+    """Carrega credenciais do Google Calendar.
+    Prioridade: variáveis individuais > GOOGLE_TOKEN base64 > token.pickle local.
+    """
+    # 1. Variáveis individuais (mais confiável no Railway)
+    access_token   = os.getenv("GOOGLE_ACCESS_TOKEN")
+    refresh_token  = os.getenv("GOOGLE_REFRESH_TOKEN")
+    client_id      = os.getenv("GOOGLE_CLIENT_ID")
+    client_secret  = os.getenv("GOOGLE_CLIENT_SECRET")
+    token_uri      = os.getenv("GOOGLE_TOKEN_URI", "https://oauth2.googleapis.com/token")
 
-    google_token_b64 = os.getenv("GOOGLE_TOKEN")
-
-    if google_token_b64:
-        token_bytes = base64.b64decode(google_token_b64)
-        creds: Credentials = pickle.loads(token_bytes)
-    elif os.path.exists("token.pickle"):
-        with open("token.pickle", "rb") as f:
-            creds = pickle.load(f)
-    else:
-        raise FileNotFoundError(
-            "token.pickle não encontrado. Rode setup_calendar.py primeiro."
+    if all([refresh_token, client_id, client_secret]):
+        creds = Credentials(
+            token=access_token,
+            refresh_token=refresh_token,
+            client_id=client_id,
+            client_secret=client_secret,
+            token_uri=token_uri,
+            scopes=["https://www.googleapis.com/auth/calendar"],
         )
+    else:
+        # 2. GOOGLE_TOKEN base64
+        import base64
+        google_token_b64 = os.getenv("GOOGLE_TOKEN")
+        if google_token_b64:
+            token_bytes = base64.b64decode(google_token_b64 + "==")  # padding seguro
+            creds = pickle.loads(token_bytes)
+        elif os.path.exists("token.pickle"):
+            # 3. token.pickle local
+            with open("token.pickle", "rb") as f:
+                creds = pickle.load(f)
+        else:
+            raise FileNotFoundError(
+                "Google Calendar não configurado. Rode setup_calendar.py ou defina as variáveis GOOGLE_*."
+            )
 
     if creds.expired and creds.refresh_token:
         creds.refresh(GoogleRequest())
-        if os.path.exists("token.pickle"):
-            with open("token.pickle", "wb") as f:
-                pickle.dump(creds, f)
 
     return build("calendar", "v3", credentials=creds)
 
@@ -609,11 +625,7 @@ async def enviar_resumo_diario():
 
         # Tarefas do Asana
         try:
-            # Passo 1: buscar o GID da lista de tarefas do usuário
-            utl = _asana("GET", f"/user_task_lists/me?workspace={ASANA_WORKSPACE}")
-            utl_gid = utl["data"]["gid"]
-            # Passo 2: buscar as tarefas dessa lista
-            data = _asana("GET", f"/user_task_lists/{utl_gid}/tasks?opt_fields=name,due_on,completed&limit=20")
+            data = _asana("GET", f"/tasks?assignee=me&workspace={ASANA_WORKSPACE}&opt_fields=name,due_on,completed&limit=20")
             tarefas = [t for t in data.get("data", []) if not t.get("completed")]
             if tarefas:
                 linhas_tarefas = []
