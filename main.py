@@ -639,13 +639,17 @@ async def enviar_resumo_diario():
             tarefas_txt = f"(erro ao buscar tarefas: {e})"
 
         mensagem = (
-            f"🌅 *Bom dia, Thiago!*\n\n"
-            f"📅 *Agenda de hoje:*\n{agenda}\n\n"
-            f"✅ *Tarefas pendentes no Asana:*\n{tarefas_txt}\n\n"
+            f"🌅 Bom dia, Thiago!\n\n"
+            f"📅 Agenda de hoje:\n{agenda}\n\n"
+            f"✅ Tarefas pendentes no Asana:\n{tarefas_txt}\n\n"
             f"Tenha um ótimo dia! 💪"
         )
 
-        await telegram_send(ALLOWED_USER_ID, mensagem)
+        async with httpx.AsyncClient() as http:
+            await http.post(
+                f"{TELEGRAM_API}/sendMessage",
+                json={"chat_id": ALLOWED_USER_ID, "text": mensagem},
+            )
         log.info("Resumo diário enviado com sucesso.")
     except Exception as e:
         log.error(f"Erro no resumo diário: {e}", exc_info=True)
